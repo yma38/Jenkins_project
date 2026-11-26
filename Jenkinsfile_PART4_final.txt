@@ -1,0 +1,76 @@
+pipeline {
+    agent any
+
+    environment {
+        VIRTUAL_ENV = 'venv'
+        PY = 'venv\\Scripts\\python'
+    }
+
+    stages {
+        stage('Setup') {
+            steps {
+                script {
+                    if (!fileExists("${env.WORKSPACE}/${VIRTUAL_ENV}")) {
+                        bat "python -m venv ${VIRTUAL_ENV}"
+                    }
+                    bat "${PY} -m pip install -r requirements.txt"
+                }
+            }
+        }
+
+        stage('Lint') {
+            steps {
+                script {
+                    bat "${PY} -m flake8 app.py deploy.py"
+                }
+            }
+        }
+
+        stage('Test') {
+            steps {
+                script {
+                    bat "${PY} -m pytest -v"
+                }
+            }
+        }
+
+        stage('Coverage') {
+            steps {
+                script {
+                    // Run the tests under coverage.py and generate reports
+                    bat "${PY} -m coverage run -m pytest"
+                    bat "${PY} -m coverage report -m"
+                    bat "${PY} -m coverage html"
+                }
+            }
+        }
+
+        stage('Security Scan') {
+            steps {
+                script {
+                    // Scan the source code for security issues with bandit
+                    // (the build fails if bandit finds a vulnerability)
+                    bat "${PY} -m bandit app.py deploy.py"
+                    bat "${PY} -m bandit app.py deploy.py -f txt -o bandit_report.txt"
+                }
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                script {
+                    echo "Deploying application..."
+                    bat "${PY} deploy.py"
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            // Save the reports in Jenkins before the workspace is cleaned
+            archiveArtifacts artifacts: 'htmlcov/**, bandit_report.txt', allowEmptyArchive: true
+            cleanWs()
+        }
+    }
+}
